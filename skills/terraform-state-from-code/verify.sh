@@ -29,6 +29,13 @@ fi
 
 STATE="$(cd "$MODULE" && pwd)/terraform.tfstate"
 [ -f "$STATE" ] || { echo "FAIL: no $STATE" >&2; exit 1; }
+if compgen -A variable TF_CLI_ARGS | grep -q .; then
+  echo "FAIL: TF_CLI_ARGS variables may override state isolation" >&2; exit 1
+fi
+export TF_WORKSPACE=default
+TF_DATA_DIR=$(mktemp -d "$WORK/terraform-data.XXXXXXXX") || exit 1
+export TF_DATA_DIR
+trap 'rm -rf "$TF_DATA_DIR"' EXIT
 
 fail=0
 ok()  { echo "PASS  $*"; }
@@ -36,16 +43,16 @@ bad() { echo "FAIL  $*"; fail=1; }
 
 tf() { terraform -chdir="$MODULE" "$@"; }
 
-tf init -input=false -no-color >/dev/null 2>&1 || { echo "FAIL: terraform init" >&2; exit 1; }
+tf init -backend=false -input=false -no-color >/dev/null 2>&1 || { echo "FAIL: terraform init" >&2; exit 1; }
 tf validate -no-color >/dev/null 2>&1 && ok "terraform validate" || bad "terraform validate"
 
 # 1 and 2: plan and refresh-only, twice each (stability)
 for i in 1 2; do
-  tf plan -input=false -no-color -lock=false -detailed-exitcode -out="$WORK/verify-plan.tfplan" > "$WORK/verify-plan-$i.txt" 2>&1
+  tf plan -input=false -no-color -lock=false -state="$STATE" -detailed-exitcode -out="$WORK/verify-plan.tfplan" > "$WORK/verify-plan-$i.txt" 2>&1
   rc=$?
   [ $rc -eq 0 ] && ok "plan run $i exit 0" || bad "plan run $i exit $rc (see $WORK/verify-plan-$i.txt)"
 
-  tf plan -refresh-only -input=false -no-color -lock=false -detailed-exitcode -out="$WORK/verify-refresh.tfplan" > "$WORK/verify-refresh-$i.txt" 2>&1
+  tf plan -refresh-only -input=false -no-color -lock=false -state="$STATE" -detailed-exitcode -out="$WORK/verify-refresh.tfplan" > "$WORK/verify-refresh-$i.txt" 2>&1
   rc=$?
   if [ $rc -eq 0 ]; then
     ok "plan -refresh-only run $i exit 0"
@@ -53,10 +60,10 @@ for i in 1 2; do
     bad "plan -refresh-only run $i exit $rc (see $WORK/verify-refresh-$i.txt)"
     if [ $rc -eq 2 ]; then
       tf show -json "$WORK/verify-refresh.tfplan" > "$WORK/verify-refresh-plan.json" 2>/dev/null
-      echo "      differing attributes (before -> after), from resource_drift:"
+      echo "      differing attributes from resource_drift:"
       jq -r '.resource_drift[]? | . as $d | ($d.change.before // {}) as $b | ($d.change.after // {}) as $a
              | ([$b,$a] | add | keys[]) as $k | select(($b[$k]) != ($a[$k]))
-             | "      \($d.address) .\($k): \($b[$k]|tojson) -> \($a[$k]|tojson)"' \
+             | "      \($d.address) .\($k)"' \
           "$WORK/verify-refresh-plan.json" 2>/dev/null | sort -u | head -40
       echo "      (null vs \"\", false vs null, and unsorted lists are the usual causes)"
     fi
@@ -65,6 +72,7 @@ done
 
 # 3: no delete or replace actions
 tf show -json "$WORK/verify-plan.tfplan" > "$WORK/verify-plan.json" 2>/dev/null
+python3 "$SKILL/check_plan.py" "$WORK/verify-plan.json" || bad "unsupported plan configuration"
 dels=$(jq '[.resource_changes[]? | select(.change.actions | index("delete"))] | length' "$WORK/verify-plan.json" 2>/dev/null || echo "?")
 [ "$dels" = "0" ] && ok "0 delete/replace actions in plan" || bad "delete/replace actions in plan: $dels"
 
@@ -82,7 +90,7 @@ whoamis=("$WORK"/whoami-*.txt)
 for f in "${whoamis[@]}"; do
   p=$(basename "$f" .txt); p=${p#whoami-}
   want=$(cat "$f")
-  now=$(bash "$SKILL/adapters/$p/whoami.sh" 2>/dev/null || echo "")
+  now=$(bash "$SKILL/adapters/$p/whoami.sh" "$WORK/verify-plan.json" 2>/dev/null || echo "")
   [ -n "$now" ] && [ "$now" = "$want" ] && ok "$p identity matches ($now)" || bad "$p identity mismatch: current '$now' vs captured '$want'"
 done
 

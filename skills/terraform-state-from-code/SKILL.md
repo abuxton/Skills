@@ -42,7 +42,8 @@ python3 $S/gen_state.py $MODULE $WORK  # 2. write $MODULE/terraform.tfstate
 bash $S/verify.sh    $MODULE $WORK     # 3. prove no drift
 ```
 
-1. **Capture** (`capture.sh`): `terraform init`, `providers schema -json`, a
+1. **Capture** (`capture.sh`): `terraform init -backend=false` with a fresh Terraform data directory,
+   `providers schema -json`, a
    `plan -refresh=false -state=<empty>` plus `show -json` (to `plan.json`), then for each provider in the
    plan `adapters/<provider>/whoami.sh`, and for each resource type `adapters/<provider>/<type>.capture.sh`.
 2. **Generate** (`gen_state.py`): for each resource in `plan.json`, call `adapters/<provider>/<type>.py`
@@ -51,6 +52,10 @@ bash $S/verify.sh    $MODULE $WORK     # 3. prove no drift
    adapter it writes **nothing**, and writes `<WORK>/skeleton-<type>.json` for each missing type instead.
    Use `--out <path>` to write elsewhere (dry runs under `./tmp`).
 3. **Verify** (`verify.sh`) must exit 0. If it fails, go to Troubleshooting. Do not "fix" it with apply.
+
+Both scripts use the default workspace in a fresh `TF_DATA_DIR`; verification explicitly passes the generated
+local state path. Backends requiring initialization are unsupported and fail rather than using remote state.
+`TF_CLI_ARGS*` overrides are rejected. Work directories and plan JSON can contain sensitive values; protect them.
 
 ## Pass criteria
 
@@ -65,11 +70,11 @@ A first hand-written Route 53 state passed `plan` and still failed `plan -refres
 
 ## Troubleshooting a refresh-only exit 2
 
-`verify.sh` prints the differing attributes from `resource_drift`. To dig further:
+`verify.sh` prints only differing attribute names from `resource_drift`. Plan JSON contains plaintext
+sensitive values. Inspect it only in a secure environment without copying values to logs:
 
 ```bash
 terraform -chdir=$MODULE plan -refresh-only -out=<abs path under ./tmp>/r.tfplan
-terraform -chdir=$MODULE show -json <abs path under ./tmp>/r.tfplan | jq '.resource_drift[] | {address, before:.change.before, after:.change.after}'
 ```
 
 Compare `before` (your state) with `after` (what the provider read). Plain text output hides
@@ -120,8 +125,12 @@ No reference file exists for them yet, because none has been written from experi
 
 ## Supported today
 
-`aws`: `aws_route53_zone`, `aws_route53_record` (plain records only; alias and routing policies are refused).
-Child-module resources are refused for now. The generator never writes a partial state.
+`aws`: public `aws_route53_zone`, `aws_route53_record` (plain records only; alias and routing policies are refused).
+Zone names must resolve uniquely, and record `zone_id` must be known in the empty-state plan; unknown
+resource-derived IDs are refused because plan JSON does not expose enough expression syntax to resolve them safely.
+AWS provider default tags, aliased providers, root outputs, and child-module resources are refused. Google
+identity requires a constant provider project or a supported project environment variable, and resource-level
+project overrides are refused. The generator never writes a partial state.
 
 ## Files
 

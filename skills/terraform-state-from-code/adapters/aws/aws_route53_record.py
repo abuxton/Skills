@@ -3,21 +3,23 @@ Worked example. Reads r53-zone-<name>.json and r53-rrsets-<name>.json written by
 """
 
 
-def _zone_for(ctx, fqdn):
-    """The captured zone whose name is the longest suffix of the record name."""
-    best = None
-    for z in ctx.captured_names("r53-zone"):
-        if (fqdn == z or fqdn.endswith("." + z)) and (best is None or len(z) > len(best)):
-            best = z
-    if best is None:
-        ctx.die(f"no captured zone contains record {fqdn}; declare the zone in this module or extend the capture")
-    return best
+def _zone_for(ctx, rc):
+    """Resolve the configured zone ID, never infer it from the record name."""
+    zid = rc["change"]["after"].get("zone_id")
+    if not zid:
+        ctx.die(f"{rc['address']}: configured zone_id is unknown in the plan; supply a known zone ID")
+    zid = zid.removeprefix("/hostedzone/")
+    matches = [z for z in ctx.captured_names("r53-zone")
+               if ctx.file("r53-zone", z)["HostedZone"]["Id"].removeprefix("/hostedzone/") == zid]
+    if len(matches) != 1:
+        ctx.die(f"{rc['address']}: configured zone_id does not match exactly one captured zone")
+    return matches[0]
 
 
 def build(rc, ctx):
     cfg = rc["change"]["after"]
     name, rtype = cfg["name"].rstrip("."), cfg["type"]
-    zone = _zone_for(ctx, name)
+    zone = _zone_for(ctx, rc)
     zid = ctx.file("r53-zone", zone)["HostedZone"]["Id"].replace("/hostedzone/", "")
     live = [r for r in ctx.file("r53-rrsets", zone)["ResourceRecordSets"]
             if r["Name"].rstrip(".") == name and r["Type"] == rtype]
@@ -30,7 +32,7 @@ def build(rc, ctx):
     records = sorted(v["Value"] for v in r["ResourceRecords"])
     attrs = {
         "alias": [],
-        "allow_overwrite": None,
+        "allow_overwrite": cfg.get("allow_overwrite"),
         "cidr_routing_policy": [],
         "failover_routing_policy": [],
         "fqdn": name,

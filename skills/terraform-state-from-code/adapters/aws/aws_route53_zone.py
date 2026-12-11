@@ -9,6 +9,8 @@ def build(rc, ctx):
     cfg = rc["change"]["after"]          # config values the code sets (known at plan time)
     name = cfg["name"]
     info = ctx.file("r53-zone", name)    # live API data
+    if info["HostedZone"]["Config"].get("PrivateZone"):
+        ctx.die(f"{rc['address']}: private hosted zones are not supported")
     tags = {t["Key"]: t["Value"] for t in ctx.file("r53-tags", name)["ResourceTagSet"]["Tags"]}
     zid = info["HostedZone"]["Id"].replace("/hostedzone/", "")
     soa = next(r for r in ctx.file("r53-rrsets", name)["ResourceRecordSets"]

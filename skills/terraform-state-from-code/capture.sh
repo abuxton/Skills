@@ -32,9 +32,16 @@ if [ -f "$ROOT/.env" ]; then
 fi
 
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
+if compgen -A variable TF_CLI_ARGS | grep -q .; then
+  echo "TF_CLI_ARGS variables are unsupported; they may override state isolation" >&2; exit 1
+fi
+export TF_WORKSPACE=default
+TF_DATA_DIR=$(mktemp -d "$WORK/terraform-data.XXXXXXXX")
+export TF_DATA_DIR
+trap 'rm -rf "$TF_DATA_DIR"' EXIT
 
 echo "== terraform init + provider schema"
-terraform -chdir="$MODULE" init -input=false -no-color > "$WORK/init.txt"
+terraform -chdir="$MODULE" init -backend=false -input=false -no-color > "$WORK/init.txt"
 terraform -chdir="$MODULE" providers schema -json > "$WORK/schema.json"
 
 echo "== plan against an empty state (-refresh=false, no state read or written)"
@@ -42,6 +49,7 @@ rm -f "$WORK/empty.tfstate" "$WORK/empty.tfplan"
 terraform -chdir="$MODULE" plan -input=false -no-color -lock=false -refresh=false \
   -state="$WORK/empty.tfstate" -out="$WORK/empty.tfplan" > "$WORK/empty-plan.txt"
 terraform -chdir="$MODULE" show -json "$WORK/empty.tfplan" > "$WORK/plan.json"
+python3 "$SKILL/check_plan.py" "$WORK/plan.json"
 [ ! -e "$MODULE/terraform.tfstate" ] || echo "note: $MODULE/terraform.tfstate already exists; gen_state.py will refuse to overwrite it"
 
 # provider<TAB>type for every managed resource the code declares (provider = last path part of the source)
@@ -51,7 +59,7 @@ pairs=$(jq -r '.resource_changes[] | select(.mode=="managed") | [(.provider_name
 echo "== identity of the credentials"
 for p in $(printf '%s\n' "$pairs" | cut -f1 | sort -u); do
   if [ -x "$SKILL/adapters/$p/whoami.sh" ] || [ -f "$SKILL/adapters/$p/whoami.sh" ]; then
-    bash "$SKILL/adapters/$p/whoami.sh" > "$WORK/whoami-$p.txt"
+    bash "$SKILL/adapters/$p/whoami.sh" "$WORK/plan.json" > "$WORK/whoami-$p.txt"
     [ -s "$WORK/whoami-$p.txt" ] || { echo "adapters/$p/whoami.sh printed nothing" >&2; exit 1; }
     echo "   $p: identity captured"
   else
