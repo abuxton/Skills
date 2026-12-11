@@ -13,11 +13,11 @@ jq -r '.resource_changes[] | select(.type=="aws_route53_zone" and .mode=="manage
 while IFS= read -r name; do
   [ -n "$name" ] || continue
   echo "   route53 zone $name"
-  zid=$(aws route53 list-hosted-zones-by-name --dns-name "$name" --max-items 1 \
-          --query "HostedZones[?Name=='${name}.'].Id|[0]" --output text)
-  if [ -z "$zid" ] || [ "$zid" = "None" ]; then
-    echo "no hosted zone named $name in this account" >&2; exit 1
-  fi
+  matches=$(aws route53 list-hosted-zones-by-name --dns-name "$name" --output json |
+    jq -r --arg name "${name%.}." '.HostedZones[] | select(.Name == $name) | .Id')
+  count=$(printf '%s\n' "$matches" | grep -c . || true)
+  [ "$count" = 1 ] || { echo "expected one hosted zone named $name, found $count" >&2; exit 1; }
+  zid=$matches
   zid=${zid#/hostedzone/}
   aws route53 get-hosted-zone --id "$zid" --output json > "$WORK/r53-zone-$name.json"
   aws route53 list-tags-for-resource --resource-type hostedzone --resource-id "$zid" --output json > "$WORK/r53-tags-$name.json"

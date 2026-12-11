@@ -13,7 +13,7 @@ Add a section per resource type as adapters are written; record the symptom, not
   plan (`cfg["region"]`) or the provider block, not from `whoami`.
 - **Credentials:** from `./.env` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`). Session tokens expire; a
   mid-run auth failure means refresh `.env` and re-run capture.
-- **`tags_all`** equals `tags` unless the provider block sets `default_tags`; if it does, merge them.
+- **`tags_all`** equals `tags` when provider default tags are absent. Provider default tags are not supported.
 - **`private`** is `"bnVsbA=="` (base64 `null`) for the resources seen so far.
 
 ## aws_route53_zone
@@ -24,8 +24,8 @@ Add a section per resource type as adapters are written; record the symptom, not
 - `enable_accelerated_recovery` reads `false`; `vpc` is `[]` for a public zone; `timeouts` is null.
 - `comment` came from the live zone config (`""` for the zones tested, where the code sets `comment = ""`). An absent comment was not tested.
 - Identity: `{account_id, zone_id}`.
-- Capture: `get-hosted-zone`, `list-tags-for-resource`, `list-resource-record-sets`. Resolve by name with
-  `list-hosted-zones-by-name --dns-name <z> --max-items 1`, matching `Name == "<z>."`, then strip `/hostedzone/`.
+- Only public zones are supported. Capture uses `get-hosted-zone`, `list-tags-for-resource`, and
+  `list-resource-record-sets`. `list-hosted-zones-by-name` must return exactly one exact-name match.
 
 ## aws_route53_record
 
@@ -34,7 +34,8 @@ Add a section per resource type as adapters are written; record the symptom, not
 - `id` is `<zone_id>_<name>_<type>`; `fqdn` is the name without the trailing dot.
 - Identity: `{account_id, name, set_identifier: null, type, zone_id}`. `set_identifier` is `null` here even though the attribute is `""`.
 - Only plain records are supported. Alias and routing policies (weighted, latency, failover, geolocation, ...) make the adapter stop.
-- Needs no capture of its own: it reads the `r53-rrsets-<zone>.json` written for the zone, so the zone must be in the same module.
+- Needs no capture of its own: it reads the captured zone whose ID matches the known configured `zone_id`.
+  The zone must be in the same module; unknown IDs are rejected.
 
 ## How these were found
 

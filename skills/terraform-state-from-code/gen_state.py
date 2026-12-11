@@ -33,6 +33,7 @@ import os
 import re
 import sys
 import uuid
+from check_plan import check
 
 SKILL_DIR = os.path.dirname(os.path.abspath(__file__))
 ADAPTERS = os.path.join(SKILL_DIR, "adapters")
@@ -162,6 +163,11 @@ def dependencies(plan, rtype, rname):
                 for v in node:
                     walk(v)
         walk(res.get("expressions", {}))
+        for ref in res.get("depends_on", []):
+            match = re.match(r"^(?:data\.)?[a-z0-9_]+\.[A-Za-z0-9_-]+", ref)
+            if not match or ref.startswith("module."):
+                die(f"{rtype}.{rname}: unsupported explicit dependency {ref}")
+            deps.add(match.group(0))
     deps.discard(f"{rtype}.{rname}")
     return sorted(deps)
 
@@ -178,6 +184,10 @@ def main():
         die(f"refusing to overwrite existing {out}")
 
     plan = load(os.path.join(args.work, "plan.json"))
+    try:
+        check(plan)
+    except ValueError as exc:
+        die(str(exc))
     prov = load(os.path.join(args.work, "schema.json"))["provider_schemas"]
 
     changes = [rc for rc in plan.get("resource_changes", []) if rc["mode"] == "managed"]
