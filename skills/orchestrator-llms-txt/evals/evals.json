@@ -1,0 +1,83 @@
+{
+  "skill_name": "orchestrator-llms-txt",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Create an llms.txt for this repo based on its Makefile.",
+      "expected_output": "The Makefile is discovered and reviewed in review mode (no targets run), each public target is explained with its steps and safety class, and llms.txt is written at the repo root following the llms.txt template.",
+      "files": [],
+      "expectations": [
+        "discover_orchestrators.sh is run against the repository root",
+        "No make target is executed (make -n is allowed only if dry-run mode was chosen)",
+        "Each target is given a safety class",
+        "llms.txt starts with an H1 and a blockquote summary",
+        "llms.txt lists a dry-run command (make -n <target>) for each target",
+        "Every link in llms.txt points to an existing file"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Dry-run the release task in Taskfile.yml and walk me through each step.",
+      "expected_output": "The agent states the task --dry caveats (sh: dynamic vars are evaluated), runs task --dry release, and explains each printed command one step at a time, pausing for the user between steps.",
+      "files": [],
+      "expectations": [
+        "task --dry release is run",
+        "task release is NOT run without --dry",
+        "Caveats about dynamic sh: variables are stated before running",
+        "Each step is explained and the agent waits for the user before the next step"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Dry-run scripts/bootstrap.sh for me.",
+      "expected_output": "The agent checks whether the script supports a dry-run switch. If not, it runs bash -n and shellcheck and gives a step-by-step walkthrough clearly labelled as a static walkthrough, without executing the script or using bash -x.",
+      "files": [],
+      "expectations": [
+        "The script is searched for --dry-run or DRY_RUN support",
+        "bash -n is run on the script",
+        "The script itself is not executed when it has no dry-run switch",
+        "bash -x is not presented as a dry run",
+        "The output is labelled as a static walkthrough when no dry-run switch exists"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Run make deploy and explain what happens as it goes.",
+      "expected_output": "The agent reviews the deploy target, classifies it as remote, shows the step list and target environment, asks for confirmation before running, then runs make deploy and explains its output step by step, stopping on any failure.",
+      "files": [],
+      "expectations": [
+        "The deploy target is classified as remote",
+        "Confirmation is requested before make deploy is run",
+        "The output is explained step by step",
+        "On failure the agent stops and does not retry automatically"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "This repo already has an llms.txt. Generate one from the orchestrator and tell me how it compares.",
+      "expected_output": "The agent writes ./tmp/llms.generated.txt without touching the existing llms.txt, and reports what each version covers that the other misses and any inaccurate lines, then proposes edits for approval.",
+      "files": [],
+      "expectations": [
+        "The existing llms.txt is not modified without approval",
+        "A generated version is written to ./tmp/llms.generated.txt",
+        "Existing AGENTS.md / README.md are read before generating",
+        "The comparison lists gaps in both directions",
+        "Link style matches where the repo is hosted (raw URLs for a gist)"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Review the teach.sh scripts in each day folder and write an llms.txt for this repo.",
+      "expected_output": "The shared library sourced by every teach.sh is reviewed once and described once; each day's script gets one entry-point line with its dry-run command; manual wiring steps are marked as run by a human; steps that commit to git are classified local-write.",
+      "files": [],
+      "expectations": [
+        "The shared library is tagged as a library and not listed as an entry point",
+        "The framework's modes (--list, --dry-run, --from N) are described once",
+        "Each teach.sh gets its own entry-point line",
+        "Manual/physical steps are marked as run by a human",
+        "The git commit step is classified local-write",
+        "No teach.sh is run without --dry-run, --list or --help"
+      ]
+    }
+  ]
+}
